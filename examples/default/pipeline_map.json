@@ -1,0 +1,16 @@
+{
+  "source": "manual",
+  "entities": [
+    {"name": "Fulfilment", "kind": "system", "aliases": ["fulfilment service", "downstream"], "note": "downstream system that receives forwarded orders"},
+    {"name": "Legacy Forwarder", "kind": "component", "aliases": ["Forwarder"], "note": "the path that moves accepted orders into Fulfilment"},
+    {"name": "orders_accepted", "kind": "datastore", "note": "table accepted orders land in"},
+    {"name": "dispatch_queue", "kind": "queue", "aliases": ["per-store dispatch_queue"], "note": "per-store queue orders wait in before forwarding"},
+    {"name": "drain-queue scheduled job", "kind": "job", "note": "suspected trigger for the forward + copy step"}
+  ],
+  "facts": [
+    {"subject": "orders_accepted", "relation": "FLOWS_TO", "object": "dispatch_queue", "status": "confirmed"},
+    {"subject": "dispatch_queue", "relation": "FORWARDED_TO", "object": "Fulfilment", "status": "confirmed"},
+    {"subject": "Forwarder", "relation": "IS_THE_PATH_FOR", "object": "Fulfilment", "status": "confirmed", "note": "Legacy Forwarder moves orders orders_accepted -> dispatch_queue -> Fulfilment"},
+    {"subject": "drain-queue scheduled job", "relation": "TRIGGERS", "object": "dispatch_queue", "status": "tentative", "note": "trigger + copy step not yet confirmed"}
+  ]
+}

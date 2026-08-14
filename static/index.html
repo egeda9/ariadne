@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GraphRAG explorer</title>
+  <script src="https://cdn.jsdelivr.net/npm/cytoscape@3.30.2/dist/cytoscape.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dagre@0.8.5/dist/dagre.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/cytoscape-dagre@2.5.0/cytoscape-dagre.min.js"></script>
+  <style>
+    :root {
+      --bg: #14171c; --panel: #1c2027; --line: #2a2f38; --text: #e6e9ef;
+      --muted: #8b93a1; --accent: #6ea8fe;
+      --project: #e0857b; --session: #6ea8fe; --entity: #b794f6; --message: #4fd1a5;
+    --finding: #f6c453; --query: #4fd1d1;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; height: 100vh; display: flex; flex-direction: column;
+      font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; gap: 10px; align-items: center; padding: 10px 14px;
+      border-bottom: 1px solid var(--line); }
+    header h1 { font-size: 15px; margin: 0 8px 0 0; font-weight: 600; }
+    input#q { flex: 1; max-width: 520px; padding: 8px 12px; border-radius: 8px;
+      border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+    button { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line);
+      background: var(--panel); color: var(--text); cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    .legend { display: flex; gap: 12px; margin-left: auto; color: var(--muted); font-size: 12px; }
+    .legend span::before { content: "●"; margin-right: 4px; }
+    .l-project::before { color: var(--project); } .l-session::before { color: var(--session); }
+    .l-entity::before { color: var(--entity); } .l-message::before { color: var(--message); }
+    .l-finding::before { color: var(--finding); } .l-query::before { color: var(--query); }
+    .l-fix::before { color: #fc8181; } .l-decision::before { color: #ed8936; }
+    .l-procedure::before { color: #38b2ac; } .l-note::before { color: #ed64a6; }
+    main { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+    #cy { flex: 1; min-width: 0; }
+    aside { width: 440px; flex: none; border-left: 1px solid var(--line); background: var(--panel);
+      padding: 14px; overflow-y: auto; }
+    aside h2 { font-size: 14px; letter-spacing: normal; text-transform: none;
+      color: var(--text); margin: 0 0 10px; line-height: 1.35;
+      overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+    aside .tag + h2, #panel h2 { text-transform: none; }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px;
+      background: var(--line); margin-bottom: 10px; }
+    .kv { margin: 6px 0; } .kv .k { color: var(--muted); font-size: 12px; }
+    .kv .v { word-break: break-word; white-space: pre-wrap; }
+    select.cat { padding: 5px 8px; border-radius: 7px; border: 1px solid var(--line);
+      background: var(--bg); color: var(--text); font-size: 13px; max-width: 100%; }
+    select.cat:hover { border-color: var(--accent); }
+    select.cat:disabled { opacity: .55; cursor: progress; }
+    #catMsg { display: block; margin-top: 4px; }
+    .hint { color: var(--muted); font-size: 12px; }
+    #status { color: var(--muted); font-size: 12px; margin-left: 8px; }
+    #loadbar { position: fixed; top: 0; left: 0; height: 3px; width: 40%;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent);
+      opacity: 0; z-index: 1000; pointer-events: none; }
+    #loadbar.on { opacity: 1; animation: slide 0.9s linear infinite; }
+    @keyframes slide { from { left: -40%; } to { left: 100%; } }
+    #spin { display: none; width: 12px; height: 12px; margin-left: 8px;
+      border: 2px solid var(--line); border-top-color: var(--accent);
+      border-radius: 50%; animation: spin 0.7s linear infinite; }
+    #spin.on { display: inline-block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    body.busy { cursor: progress; }
+    #ctxmenu { position: fixed; display: none; z-index: 2000; background: var(--panel);
+      border: 1px solid var(--line); border-radius: 8px; padding: 4px;
+      min-width: 190px; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+    #ctxmenu.on { display: block; }
+    #ctxmenu button { display: block; width: 100%; text-align: left; background: none;
+      border: none; color: var(--text); padding: 8px 10px; border-radius: 6px;
+      cursor: pointer; font-size: 13px; }
+    #ctxmenu button:hover { background: var(--line); }
+    #cypherPanel { display: none; flex-direction: column; gap: 8px; padding: 10px 14px;
+      border-bottom: 1px solid var(--line); background: var(--panel); }
+    #cypherPanel.on { display: flex; }
+    .cyrow { display: flex; gap: 8px; align-items: center; }
+    #cypherTpl { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line);
+      background: var(--bg); color: var(--text); font-size: 12px; }
+    #cypherInput { flex: 1; min-height: 42px; max-height: 160px; resize: vertical;
+      font: 12px/1.5 ui-monospace, Menlo, monospace; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+    #panel table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    #panel th, #panel td { text-align: left; padding: 4px 6px; vertical-align: top;
+      border-bottom: 1px solid var(--line); }
+    #panel th { color: var(--muted); font-weight: 600; }
+    #results { width: 460px; flex: none; border-right: 1px solid var(--line);
+      overflow-y: auto; padding: 12px; background: var(--panel); display: none; }
+    #results.on { display: block; }
+    #resizer, #resizerR { flex: 0 0 6px; cursor: col-resize; background: var(--line); }
+    #resizer { display: none; }
+    #resizer.on { display: block; }
+    #resizer:hover, #resizer.dragging, #resizerR:hover, #resizerR.dragging { background: var(--accent); }
+    #results h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em;
+      color: var(--muted); margin: 0; }
+    .rhead { display: flex; justify-content: space-between; align-items: center; margin: 2px 2px 12px; }
+    #resClose { background: none; border: none; color: var(--muted); font-size: 15px;
+      cursor: pointer; padding: 0 4px; line-height: 1; }
+    #resClose:hover { color: var(--text); }
+    .card { border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px;
+      margin-bottom: 9px; cursor: pointer; background: var(--bg); transition: border-color .1s; }
+    .card:hover { border-color: var(--accent); }
+    .card.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .card .chip { display: inline-block; font-size: 10px; padding: 1px 8px; border-radius: 6px;
+      margin-bottom: 7px; font-weight: 600; }
+    .card .title { font-size: 13px; color: var(--text); margin-bottom: 5px; line-height: 1.35;
+      overflow-wrap: anywhere; word-break: break-word; }
+    .card .snippet { font-size: 12px; color: var(--muted); line-height: 1.45;
+      white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;
+      max-height: 5.2em; overflow: hidden; }
+    .card .meta { font-size: 11px; color: var(--muted); margin-top: 8px;
+      overflow-wrap: anywhere; }
+    .card.match { border-left: 3px solid #4fd1a5; }
+    .card.related { border-left: 3px solid #6b7280; }
+    .mtag { float: right; font-size: 10px; padding: 1px 7px; border-radius: 6px; }
+    .mtag.match { background: #4fd1a533; color: #4fd1a5; }
+    .mtag.related { background: #6b728033; color: #9aa3b2; }
+    mark { background: #f6c45366; color: inherit; border-radius: 2px; padding: 0 1px; }
+  </style>
+</head>
+<body>
+  <div id="loadbar"></div>
+  <div id="ctxmenu">
+    <button data-act="detail">View details</button>
+    <button data-act="expand">Expand relationships</button>
+    <button data-act="remove">Remove (with children)</button>
+  </div>
+  <header>
+    <h1>GraphRAG</h1>
+    <input id="q" placeholder="semantic search over your sessions…  (Enter)" />
+    <button id="go">Search</button>
+    <button id="load">Load projects</button>
+    <button id="knowledge">Knowledge</button>
+    <button id="layout">Switch to Force</button>
+    <button id="cypherBtn">Cypher</button>
+    <button id="clear">Clear</button>
+    <button id="reloadKb">Reload KB</button>
+    <button id="loadMd" title="Upload a Markdown file as knowledge">Load .md</button>
+    <input type="file" id="mdFile" accept=".md,text/markdown" style="display:none" />
+    <button id="resetDb" title="Wipe and rebuild the whole database">Reset DB</button>
+    <span id="spin"></span>
+    <span id="status"></span>
+    <div class="legend">
+      <span class="l-project">Project</span><span class="l-session">Session</span>
+      <span class="l-entity">Entity</span><span class="l-message">Message</span>
+      <span class="l-finding">Finding</span><span class="l-query">Query</span>
+      <span class="l-fix">Fix</span><span class="l-decision">Decision</span><span class="l-procedure">How-to</span>
+      <span class="l-note">Note</span>
+    </div>
+  </header>
+  <div id="cypherPanel">
+    <div class="cyrow">
+      <select id="cypherTpl"><option value="">Insert a template…</option></select>
+      <span class="hint" id="cypherSchema"></span>
+    </div>
+    <div class="cyrow">
+      <textarea id="cypherInput" spellcheck="false" placeholder="Read-only Cypher — pick a template above, or type your own (Ctrl/Cmd+Enter to run)"></textarea>
+      <button id="cypherRun">Run</button>
+    </div>
+    <span id="cypherMsg" class="hint"></span>
+  </div>
+  <main>
+    <div id="results"></div>
+    <div id="resizer"></div>
+    <div id="cy"></div>
+    <div id="resizerR"></div>
+    <aside id="panel"><p class="hint">Click a node to expand its relationships. Double-click to open details.</p></aside>
+  </main>
+
+  <script>
+    const COLORS = { Project: "#e0857b", Session: "#6ea8fe", Entity: "#b794f6",
+      Message: "#4fd1a5", Finding: "#f6c453", Query: "#4fd1d1",
+      Fix: "#fc8181", Decision: "#ed8936", Procedure: "#38b2ac", Note: "#ed64a6" };
+    const status = (m) => (document.getElementById("status").textContent = m || "");
+    // structural/containment edges are obvious from position — don't label them
+    const STRUCTURAL = new Set(["IN_PROJECT", "IN_SESSION", "REPLY_TO", "NEXT", "TOUCHED", "MENTIONED_IN"]);
+    if (window.cytoscapeDagre) cytoscape.use(window.cytoscapeDagre);
+    let searchQuery = "";  // for highlighting the matched term in cards
+    function highlight(escaped, q) {
+      if (!q) return escaped;
+      const eq = escapeHtml(q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return escaped.replace(new RegExp("(" + eq + ")", "gi"), "<mark>$1</mark>");
+    }
+
+    const cy = cytoscape({
+      container: document.getElementById("cy"),
+      style: [
+        { selector: "node", style: {
+          "background-color": (n) => COLORS[n.data("label")] || "#888",
+          "label": "data(short)", "color": "#e6e9ef", "font-size": 10,
+          "text-wrap": "ellipsis", "text-max-width": 180,
+          "text-valign": "bottom", "text-halign": "center", "text-margin-y": 4,
+          "text-background-color": "#14171c", "text-background-opacity": 0.82,
+          "text-background-padding": 3, "text-background-shape": "round-rectangle",
+          "text-events": "yes", "width": 18, "height": 18 } },
+        { selector: "node[label='Project']", style: { width: 30, height: 30, "font-size": 12 } },
+        { selector: "node[label='Session']", style: { width: 22, height: 22 } },
+        { selector: "node[label='Finding']", style: { width: 26, height: 26, "font-size": 10,
+          shape: "round-rectangle" } },
+        { selector: "node[label='Query']", style: { shape: "diamond", width: 20, height: 20 } },
+        { selector: "node[label='Fix'], node[label='Decision'], node[label='Procedure'], node[label='Note']",
+          style: { shape: "round-rectangle", width: 30, height: 22, "font-size": 11,
+            "font-weight": "bold" } },
+        { selector: "node.match", style: { "border-width": 3, "border-color": "#4fd1a5" } },
+        { selector: "node.related", style: { "border-width": 2, "border-color": "#6b7280" } },
+        { selector: "node:selected", style: { "border-width": 3, "border-color": "#fff" } },
+        { selector: "node.busy", style: { "border-width": 4, "border-color": "#6ea8fe",
+          "border-opacity": 1 } },
+        { selector: "edge", style: { width: 1, "line-color": "#3a414c",
+          "target-arrow-color": "#3a414c", "target-arrow-shape": "triangle",
+          "arrow-scale": 0.8, "curve-style": "bezier" } },
+        { selector: "edge[?showLabel]", style: { label: "data(type)", "font-size": 8,
+          "color": "#8b93a1", "text-rotation": "autorotate",
+          "text-background-color": "#14171c", "text-background-opacity": 0.8,
+          "text-background-padding": 2 } },
+        { selector: "edge[status='tentative']", style: { "line-style": "dashed",
+          "line-color": "#c08a3e", "target-arrow-color": "#c08a3e", "color": "#c08a3e" } },
+      ],
+      layout: { name: "cose" },
+      wheelSensitivity: 0.2,
+    });
+
+    const LAYOUTS = {
+      force: { name: "cose", animate: true, animationDuration: 400, randomize: false,
+        fit: false, nodeRepulsion: 9000, idealEdgeLength: 70 },
+      tree: window.cytoscapeDagre
+        ? { name: "dagre", rankDir: "BT", nodeSep: 110, rankSep: 95, edgeSep: 12,
+            animate: true, animationDuration: 400, fit: false }
+        : { name: "breadthfirst", directed: true, spacingFactor: 1.7, animate: true, fit: false },
+    };
+    let currentLayout = "tree";  // hierarchical by default — easier to read
+    function relayout() { cy.layout(LAYOUTS[currentLayout]).run(); }
+
+    // graph = structure; read the full text in the cards/panel
+    function shortName(n) {
+      const lim = n.label === "Message" ? 20 : 40;
+      const nm = n.name || "";
+      return nm.length > lim ? nm.slice(0, lim - 1) + "…" : nm;
+    }
+
+    function addGraph(data) {
+      let added = 0;
+      for (const n of data.nodes || []) {
+        if (cy.getElementById(n.id).empty()) {
+          const short = shortName(n);
+          const cls = n.direct === true ? "match" : n.direct === false ? "related" : "";
+          cy.add({ group: "nodes", data: { id: n.id, name: n.name, short: short,
+            label: n.label, props: n.props, score: n.score, direct: n.direct }, classes: cls });
+          added++;
+        }
+      }
+      for (const e of data.edges || []) {
+        const eid = `${e.source}__${e.type}__${e.target}`;
+        if (cy.getElementById(eid).empty() && !cy.getElementById(e.source).empty()
+            && !cy.getElementById(e.target).empty()) {
+          cy.add({ group: "edges", data: { id: eid, source: e.source, target: e.target,
+            type: e.type, status: e.status, showLabel: !STRUCTURAL.has(e.type) } });
+        }
+      }
+      return added;
+    }
+
+    let _busy = 0;
+    function setBusy(delta) {
+      _busy = Math.max(0, _busy + delta);
+      const on = _busy > 0;
+      document.getElementById("loadbar").classList.toggle("on", on);
+      document.getElementById("spin").classList.toggle("on", on);
+      document.body.classList.toggle("busy", on);
+    }
+    async function fetchJSON(url) {
+      setBusy(1);
+      try {
+        const r = await fetch(url);
+        if (!r.ok) {
+          let msg = `${r.status} ${r.statusText}`;
+          try { const j = await r.json(); if (j.detail) msg = j.detail; } catch (_) {}
+          throw new Error(msg);
+        }
+        return await r.json();
+      } finally {
+        setBusy(-1);
+      }
+    }
+
+    async function seed() {
+      status("loading projects…");
+      const d = await fetchJSON("/api/seed");
+      addGraph(d); relayout(); cy.fit(null, 40); status(`${d.nodes.length} projects`);
+    }
+
+    async function search() {
+      const q = document.getElementById("q").value.trim();
+      if (!q) return;
+      searchQuery = q;
+      status("searching…");
+      try {
+        const d = await fetchJSON("/api/search?q=" + encodeURIComponent(q));
+        if (!d.nodes.length) { status("no results yet — embeddings may still be building"); return; }
+        cy.elements().remove();                 // fresh, focused tree per search
+        currentLayout = "tree";
+        document.getElementById("layout").textContent = "Layout: Tree";
+        addGraph(d); relayout();
+        cy.animate({ fit: { padding: 40 } }, { duration: 450 });
+        const direct = d.nodes.filter((n) => n.direct === true).length;
+        const related = d.nodes.filter((n) => n.direct === false).length;
+        showResults(d.nodes, "Search: " + q);
+        status(`${direct} text match${direct === 1 ? "" : "es"} (green, on top) · ${related} related (grey)`);
+      } catch (e) { status("search error: " + (e.message || e)); }
+    }
+
+    async function expand(id) {
+      status("expanding…");
+      const d = await fetchJSON("/api/expand?id=" + encodeURIComponent(id) + "&limit=40");
+      const n = addGraph(d); relayout();
+      cy.animate({ fit: { padding: 40 } }, { duration: 450 });
+      status(n ? `+${n} nodes` : "no new neighbours");
+    }
+
+    const DATE_KEYS = new Set(["ts", "startedAt", "endedAt", "observedAt"]);
+    const HIDE_KEYS = new Set(["uuid", "isSidechain", "source", "canonicalId", "score",
+      "id", "version", "gitBranch"]);
+    function fmtVal(k, v) {
+      if (Array.isArray(v)) return v.join(", ");
+      if (DATE_KEYS.has(k)) return String(v).replace("T", " ").slice(0, 19);
+      return String(v);
+    }
+    async function showDetail(id) {
+      const p = document.getElementById("panel");
+      let n;
+      try {
+        n = await fetchJSON("/api/node?id=" + encodeURIComponent(id));
+      } catch (e) {
+        p.innerHTML = `<p class="hint">couldn't load node: ${e.message || e}</p>`;
+        return;
+      }
+      if (n.error) { p.innerHTML = `<p class="hint">${n.error}</p>`; return; }
+      const editor = catEditor(n, await categories());
+      const rows = Object.entries(n.props || {})
+        .filter(([k, v]) => !HIDE_KEYS.has(k) && v !== null && v !== "" && !(Array.isArray(v) && v.length === 0))
+        .filter(([k]) => !(editor && k === "kind"))  // the select already shows it
+        .map(([k, v]) => `<div class="kv"><div class="k">${k}</div><div class="v">${fmtVal(k, v)}</div></div>`)
+        .join("");
+      p.innerHTML = `<span class="tag" style="background:${COLORS[n.label] || "#444"}22;
+        color:${COLORS[n.label] || "#aaa"}">${n.label}</span>
+        <h2>${n.name}</h2>
+        ${editor}
+        <div class="kv"><div class="k">connections</div><div class="v">${n.degree}</div></div>
+        ${rows || '<p class="hint">(no other fields)</p>'}
+        <p class="hint" style="margin-top:12px">Click the node to expand its relationships.</p>`;
+      const sel = document.getElementById("catSel");
+      if (sel) sel.onchange = () => changeCategory(n, sel);
+    }
+
+    // ---- category: relabel a knowledge item, or retype an entity ----
+    // For Fix/Decision/Procedure/Note the category IS the node label (the chip);
+    // for an Entity it's the free-form `kind`. Everything else isn't editable.
+    const KN_CATEGORIES = ["Fix", "Decision", "Procedure", "Note"];
+    const NEW_KIND = " new";
+    let CATS = null;  // {knowledge, entity_kinds} — fetched once, dropped when it changes
+    async function categories() {
+      if (!CATS) {
+        try { CATS = await fetchJSON("/api/categories"); }
+        catch (_) { CATS = { knowledge: KN_CATEGORIES, entity_kinds: [] }; }
+      }
+      return CATS;
+    }
+    function currentCategory(n) {
+      return KN_CATEGORIES.includes(n.label) ? n.label
+        : n.label === "Entity" ? (n.props.kind || "") : null;
+    }
+    function catEditor(n, cats) {
+      const cur = currentCategory(n);
+      if (cur === null) return "";
+      const opts = KN_CATEGORIES.includes(n.label)
+        ? cats.knowledge
+        : [...new Set([...(cur ? [cur] : []), ...cats.entity_kinds])].sort();
+      return `<div class="kv"><div class="k">category</div>
+        <select id="catSel" class="cat" title="Change this item's category">
+          ${cur ? "" : `<option value="" selected>(none)</option>`}
+          ${opts.map((o) => `<option${o === cur ? " selected" : ""}>${escapeHtml(o)}</option>`).join("")}
+          ${n.label === "Entity" ? `<option value="${NEW_KIND}">＋ new kind…</option>` : ""}
+        </select><span id="catMsg" class="hint"></span></div>`;
+    }
+    async function changeCategory(n, sel) {
+      const prev = currentCategory(n);
+      let value = sel.value;
+      if (value === NEW_KIND) value = (prompt("New entity kind:") || "").trim().toLowerCase();
+      if (!value || value === prev) { sel.value = prev; return; }
+      const msg = document.getElementById("catMsg");
+      sel.disabled = true; setBusy(1);
+      try {
+        const r = await fetch("/api/category", { method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: n.id, category: value }) });
+        if (!r.ok) {
+          let m = `${r.status} ${r.statusText}`;
+          try { const j = await r.json(); if (j.detail) m = j.detail; } catch (_) {}
+          throw new Error(m);
+        }
+        const v = await r.json();
+        CATS = null;                 // a brand-new kind joins the vocabulary
+        applyNodeUpdate(v);
+        await showDetail(v.id);      // re-render the panel from the saved node
+        status(`category: ${prev || "(none)"} → ${value}`);
+      } catch (e) {
+        sel.disabled = false; sel.value = prev;
+        if (msg) msg.textContent = "error: " + (e.message || e);
+      } finally { setBusy(-1); }
+    }
+    // Reflect a saved node back into the graph + the results card, no reload.
+    function applyNodeUpdate(v) {
+      const el = cy.getElementById(v.id);
+      if (el.nonempty()) {
+        el.data({ label: v.label, name: v.name, short: shortName(v), props: v.props });
+      }
+      const card = document.querySelector(`#results .card[data-id="${CSS.escape(v.id)}"]`);
+      if (!card) return;
+      const c = COLORS[v.label] || "#888";
+      const chip = card.querySelector(".chip");
+      if (chip) { chip.textContent = v.label; chip.style.background = c + "22"; chip.style.color = c; }
+      const title = card.querySelector(".title");
+      if (title) {
+        title.innerHTML = highlight(
+          escapeHtml((v.name || "").replace(/^(user|assistant):\s*/i, "") || v.label), searchQuery);
+      }
+      const body = cardBody(v.props || {});
+      let snip = card.querySelector(".snippet");
+      if (body && !snip && title) {
+        snip = document.createElement("div");
+        snip.className = "snippet";
+        title.insertAdjacentElement("afterend", snip);
+      }
+      if (snip) {
+        if (body) snip.innerHTML = highlight(escapeHtml(body), searchQuery);
+        else snip.remove();
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"]/g, (c) =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    }
+    function cardBody(p) {
+      return p.problem || p.fix || p.statement || p.task || p.note || p.text || "";
+    }
+    function cardHtml(n) {
+      const c = COLORS[n.label] || "#888";
+      const body = cardBody(n.props);
+      const title = highlight(escapeHtml((n.name || "").replace(/^(user|assistant):\s*/i, "") || n.label), searchQuery);
+      const snip = body ? highlight(escapeHtml(body), searchQuery) : "";
+      const meta = [];
+      if (n.props.session) {
+        const sess = String(n.props.session);
+        meta.push("in: " + escapeHtml(sess.length > 44 ? sess.slice(0, 44) + "…" : sess));
+      }
+      if (n.score != null) meta.push("score " + n.score);
+      const cls = n.direct === true ? "match" : n.direct === false ? "related" : "";
+      const tag = cls ? `<span class="mtag ${cls}">${cls === "match" ? "text match" : "related"}</span>` : "";
+      return `<div class="card ${cls}" data-id="${n.id}">
+        <span class="chip" style="background:${c}22;color:${c}">${n.label}</span>${tag}
+        <div class="title">${title}</div>
+        ${snip ? `<div class="snippet">${snip}</div>` : ""}
+        ${meta.length ? `<div class="meta">${meta.join(" · ")}</div>` : ""}
+      </div>`;
+    }
+    function showResults(nodes, label) {
+      const items = nodes.filter((n) => n.label !== "Session" && n.label !== "Project");
+      const panel = document.getElementById("results");
+      if (!items.length) { panel.classList.remove("on"); return; }
+      panel.innerHTML = `<div class="rhead"><h3>${escapeHtml(label || "Results")} · ${items.length}</h3>
+        <button id="resClose" title="Close — back to graph">✕</button></div>` +
+        items.map(cardHtml).join("");
+      panel.classList.add("on");
+      document.getElementById("resizer").classList.add("on");
+      document.getElementById("resClose").onclick = hideResults;
+      panel.querySelectorAll(".card").forEach((card) => {
+        card.onclick = () => {
+          panel.querySelectorAll(".card").forEach((c) => c.classList.remove("sel"));
+          card.classList.add("sel");
+          const el = cy.getElementById(card.dataset.id);
+          if (el.nonempty()) { cy.animate({ center: { eles: el }, zoom: 1.3 }, { duration: 300 }); el.select(); }
+          showDetail(card.dataset.id);
+        };
+      });
+    }
+    function hideResults() {
+      document.getElementById("results").classList.remove("on");
+      document.getElementById("resizer").classList.remove("on");
+    }
+
+    function doExpand(id) {
+      const node = cy.getElementById(id);
+      node.addClass("busy");
+      expand(id).finally(() => node.removeClass("busy"));
+    }
+    function removeSubtree(id) {
+      const node = cy.getElementById(id);
+      const kill = node.union(node.predecessors());  // node + everything below it
+      const n = kill.nodes().length;
+      cy.remove(kill);
+      status(`removed ${n} node(s) from view (children included) — data untouched`);
+    }
+
+    // Select = show info (press or single-click, no expand). Double-click = expand.
+    cy.on("grab", "node", (e) => showDetail(e.target.id()));
+    cy.on("tap", "node", (e) => showDetail(e.target.id()));
+    cy.on("dbltap", "node", (e) => doExpand(e.target.id()));
+
+    // Right-click a node → context menu (Expand / Remove).
+    document.getElementById("cy").addEventListener("contextmenu", (e) => e.preventDefault());
+    const ctx = document.getElementById("ctxmenu");
+    let ctxNodeId = null;
+    const hideCtx = () => ctx.classList.remove("on");
+    cy.on("cxttap", "node", (e) => {
+      ctxNodeId = e.target.id();
+      showDetail(ctxNodeId);
+      const oe = e.originalEvent;
+      ctx.style.left = (oe ? oe.clientX : 0) + "px";
+      ctx.style.top = (oe ? oe.clientY : 0) + "px";
+      ctx.classList.add("on");
+    });
+    cy.on("tap", hideCtx);
+    document.addEventListener("click", hideCtx);
+    document.addEventListener("scroll", hideCtx, true);
+    ctx.querySelectorAll("button").forEach((b) => {
+      b.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        hideCtx();
+        if (!ctxNodeId) return;
+        if (b.dataset.act === "detail") showDetail(ctxNodeId);
+        else if (b.dataset.act === "expand") doExpand(ctxNodeId);
+        else if (b.dataset.act === "remove") removeSubtree(ctxNodeId);
+      });
+    });
+
+    async function loadKnowledge() {
+      status("loading knowledge…");
+      const d = await fetchJSON("/api/knowledge");
+      if (!d.nodes.length) { status("no knowledge captured yet — run capture.py"); return; }
+      addGraph(d); relayout(); cy.fit(null, 40);
+      searchQuery = "";
+      showResults(d.nodes, "Knowledge");
+      status(`${d.nodes.length} entities, ${d.edges.length} facts (dashed = tentative)`);
+    }
+
+    function toggleCypher() {
+      const el = document.getElementById("cypherPanel");
+      el.classList.toggle("on");
+      if (el.classList.contains("on")) document.getElementById("cypherInput").focus();
+    }
+    function showRows(rows) {
+      const p = document.getElementById("panel");
+      const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+      const head = keys.map((k) => `<th>${k}</th>`).join("");
+      const body = rows.slice(0, 100).map((r) =>
+        `<tr>${keys.map((k) => `<td>${r[k] == null ? "" : String(r[k]).slice(0, 140)}</td>`).join("")}</tr>`
+      ).join("");
+      p.innerHTML = `<h2>Cypher result — ${rows.length} row${rows.length === 1 ? "" : "s"}</h2>
+        <div style="overflow:auto"><table><tr>${head}</tr>${body}</table></div>`;
+    }
+    async function runCypher() {
+      const q = document.getElementById("cypherInput").value.trim();
+      const msg = document.getElementById("cypherMsg");
+      if (!q) return;
+      msg.textContent = "running…";
+      setBusy(1);
+      try {
+        const r = await fetch("/api/cypher", { method: "POST",
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q }) });
+        if (!r.ok) {
+          let m = `${r.status} ${r.statusText}`;
+          try { const j = await r.json(); if (j.detail) m = j.detail; } catch (_) {}
+          msg.textContent = "error: " + m; return;
+        }
+        const d = await r.json();
+        if (d.nodes.length) {
+          cy.elements().remove();
+          currentLayout = "tree";
+          document.getElementById("layout").textContent = "Switch to Force";
+          addGraph(d); relayout();
+          cy.animate({ fit: { padding: 40 } }, { duration: 450 });
+        }
+        msg.textContent = `${d.nodes.length} nodes · ${d.edges.length} edges` +
+          (d.rows.length ? ` · ${d.rows.length} rows` : "");
+        if (d.nodes.length) { searchQuery = ""; showResults(d.nodes, "Cypher"); }
+        if (d.rows.length) showRows(d.rows);
+        else if (!d.nodes.length) msg.textContent = "no results";
+      } catch (e) {
+        msg.textContent = "error: " + (e.message || e);
+      } finally {
+        setBusy(-1);
+      }
+    }
+
+    document.getElementById("go").onclick = search;
+    document.getElementById("load").onclick = seed;
+    document.getElementById("knowledge").onclick = loadKnowledge;
+    document.getElementById("cypherBtn").onclick = toggleCypher;
+    document.getElementById("cypherRun").onclick = runCypher;
+    document.getElementById("cypherInput").addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") runCypher();
+    });
+
+    // Cypher query helper: template picker + a hint about what renders where.
+    const CYPHER_TEMPLATES = [
+      ["Text: find in all sessions",
+       "MATCH (m:Message)-[:IN_SESSION]->(s:Session)\nWHERE toLower(m.text) CONTAINS toLower('YOUR TEXT')\nRETURN m, s LIMIT 30"],
+      ["Text: find within a session",
+       "MATCH (m:Message)-[:IN_SESSION]->(s:Session)\nWHERE s.title CONTAINS 'SESSION TITLE'\n  AND toLower(m.text) CONTAINS toLower('YOUR TEXT')\nRETURN m, s"],
+      ["Fixes touching a file",
+       "MATCH (f:Fix)-[:TOUCHES]->(e:Entity)\nWHERE e.name CONTAINS 'file.cs'\nRETURN f, e"],
+      ["All knowledge (fixes/decisions/notes)",
+       "MATCH (k:Knowledge) RETURN k"],
+      ["Knowledge from a session",
+       "MATCH (k:Knowledge)-[:FROM_SESSION]->(s:Session)\nWHERE s.title CONTAINS 'SESSION TITLE'\nRETURN k, s"],
+      ["A session's messages",
+       "MATCH (m:Message)-[:IN_SESSION]->(s:Session)\nWHERE s.title CONTAINS 'SESSION TITLE'\nRETURN m, s"],
+      ["Files shared across sessions  (table)",
+       "MATCH (s:Session)<-[:IN_SESSION]-(:Message)-[:TOUCHED]->(f:Entity {kind:'file'})\nRETURN f.name, count(DISTINCT s) AS sessions ORDER BY sessions DESC LIMIT 20"],
+      ["Sessions per project  (table)",
+       "MATCH (p:Project)<-[:IN_PROJECT]-(s:Session)\nRETURN p.name, count(s) AS sessions ORDER BY sessions DESC"],
+      ["Text: exclude a session  (table)",
+       "MATCH (m:Message)-[:IN_SESSION]->(s:Session)\nWHERE toLower(m.text) CONTAINS toLower('YOUR TEXT')\n  AND NOT s.title CONTAINS 'SESSION TITLE'\nRETURN s.title, count(m) AS hits ORDER BY hits DESC"],
+    ];
+    (function initCypherHelper() {
+      const sel = document.getElementById("cypherTpl");
+      CYPHER_TEMPLATES.forEach(([name], i) => {
+        const o = document.createElement("option");
+        o.value = String(i); o.textContent = name; sel.appendChild(o);
+      });
+      sel.addEventListener("change", () => {
+        if (sel.value === "") return;
+        const ta = document.getElementById("cypherInput");
+        ta.value = CYPHER_TEMPLATES[sel.value][1];
+        sel.value = "";
+        ta.focus();
+      });
+      document.getElementById("cypherSchema").textContent =
+        "RETURN nodes (RETURN m, s) → graph + cards · RETURN columns → table";
+    })();
+
+    // Draggable panel widths (persisted). side='left' → panel left of handle.
+    function makeResizable(handle, panel, side) {
+      const key = "w-" + panel.id;
+      const saved = parseInt(localStorage.getItem(key) || "", 10);
+      if (saved) panel.style.width = saved + "px";
+      let dragging = false;
+      handle.addEventListener("mousedown", (e) => {
+        dragging = true; handle.classList.add("dragging");
+        document.body.style.cursor = "col-resize"; e.preventDefault();
+      });
+      window.addEventListener("mousemove", (e) => {
+        if (!dragging) return;
+        const results = document.getElementById("results");
+        const aside = document.getElementById("panel");
+        // measure from the viewport edge (reliable even if the panel overflowed)
+        let w = side === "left"
+          ? e.clientX - panel.getBoundingClientRect().left
+          : window.innerWidth - e.clientX;
+        // leave room for the other panel + a minimum graph area so nothing clips
+        const otherW = side === "left"
+          ? aside.getBoundingClientRect().width
+          : (results.classList.contains("on") ? results.getBoundingClientRect().width : 0);
+        const max = Math.min(900, window.innerWidth - otherW - 250);
+        panel.style.width = Math.max(240, Math.min(max, w)) + "px";
+      });
+      window.addEventListener("mouseup", () => {
+        if (!dragging) return;
+        dragging = false; handle.classList.remove("dragging");
+        document.body.style.cursor = "";
+        localStorage.setItem(key, parseInt(panel.style.width, 10));
+        cy.resize();
+      });
+    }
+    makeResizable(document.getElementById("resizer"), document.getElementById("results"), "left");
+    makeResizable(document.getElementById("resizerR"), document.getElementById("panel"), "right");
+    document.getElementById("layout").onclick = () => {
+      currentLayout = currentLayout === "tree" ? "force" : "tree";
+      document.getElementById("layout").textContent =
+        "Switch to " + (currentLayout === "tree" ? "Force" : "Tree");
+      relayout();
+      cy.animate({ fit: { padding: 40 } }, { duration: 450 });
+    };
+    document.getElementById("clear").onclick = () => { cy.elements().remove(); hideResults(); status(""); };
+    document.getElementById("loadMd").onclick = () => document.getElementById("mdFile").click();
+    document.getElementById("mdFile").onchange = async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";  // allow re-picking the same file
+      if (!file) return;
+      if (!file.name.toLowerCase().endsWith(".md")) { status("only .md files are allowed"); return; }
+      status("loading " + file.name + "…"); setBusy(1);
+      try {
+        const content = await file.text();
+        const r = await fetch("/api/load-md", { method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename: file.name, content }) });
+        if (!r.ok) { let m = r.status; try { const j = await r.json(); if (j.detail) m = j.detail; } catch (_) {} throw new Error(m); }
+        const d = await r.json();
+        searchQuery = ""; await loadKnowledge();
+        status(`loaded note: ${d.title}`);
+      } catch (err) { status("load .md error: " + (err.message || err)); }
+      finally { setBusy(-1); }
+    };
+    document.getElementById("reloadKb").onclick = async () => {
+      status("reloading knowledge base…"); setBusy(1);
+      try {
+        await fetch("/api/reload-knowledge", { method: "POST" });
+        await loadKnowledge();
+        status("knowledge reloaded");
+      } catch (e) { status("reload error: " + (e.message || e)); }
+      finally { setBusy(-1); }
+    };
+    document.getElementById("resetDb").onclick = async () => {
+      if (!confirm("⚠️ This WIPES the entire database and rebuilds it from your transcripts + knowledge base. Continue?")) return;
+      if (prompt("Final confirmation — type RESET to wipe and rebuild:") !== "RESET") { status("reset cancelled"); return; }
+      status("resetting — wiping and rebuilding (this takes a moment)…"); setBusy(1);
+      try {
+        const r = await fetch("/api/reset", { method: "POST",
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "RESET" }) });
+        if (!r.ok) { let m = r.status; try { const j = await r.json(); if (j.detail) m = j.detail; } catch (_) {} throw new Error(m); }
+        const d = await r.json();
+        cy.elements().remove(); hideResults(); await seed();
+        status(`reset done — ${d.sessions} sessions, ${d.messages} messages; embeddings ${d.embedding}`);
+      } catch (e) { status("reset error: " + (e.message || e)); }
+      finally { setBusy(-1); }
+    };
+    document.getElementById("q").addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
+
+    seed();
+  </script>
+</body>
+</html>

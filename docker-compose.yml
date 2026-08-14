@@ -1,0 +1,53 @@
+services:
+  neo4j:
+    image: neo4j:5-community
+    container_name: graphrag-neo4j
+    ports:
+      - "7474:7474"   # Browser UI  -> http://localhost:7474
+      - "7687:7687"   # Bolt driver
+    environment:
+      # Interpolated from .env so the credentials are stated once. Change
+      # NEO4J_PASSWORD there and both the database and its healthcheck follow.
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-graphrag-local}
+      # APOC is required, not optional: dynamic relationship types (typed facts)
+      # and label changes (re-categorizing an item) both go through it.
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_dbms_security_procedures_unrestricted: apoc.*
+      # Give the import/query planner a little more room for the backfill.
+      NEO4J_server_memory_heap_max__size: 2G
+      NEO4J_server_memory_pagecache_size: 1G
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+    healthcheck:
+      # Answering a query is what the app needs. The Bolt port starts accepting
+      # connections several seconds earlier, and starting against that gap looks
+      # to the user like a broken app rather than a slow one.
+      test: ["CMD-SHELL", "cypher-shell -u ${NEO4J_USER:-neo4j} -p ${NEO4J_PASSWORD:-graphrag-local} 'RETURN 1' >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  # Local embeddings for semantic search — nothing leaves the machine.
+  # ./start.sh pulls the model on first run.
+  ollama:
+    image: ollama/ollama:latest
+    container_name: graphrag-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  neo4j_data:
+  neo4j_logs:
+  ollama_models:

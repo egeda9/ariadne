@@ -1,0 +1,18 @@
+{
+  "source": "session:00000000-0000-4000-8000-000000000001",
+  "fixes": [
+    {
+      "id": "fix-sftp-connect-blows-up-import",
+      "problem": "Connecting to SFTP for one supplier could throw and blow up the entire nightly import — the connect + ListDirectory call ran without exception handling, so a connection failure aborted the whole run.",
+      "root_cause": "The SFTP connection and directory listing were not wrapped in try/catch; any transient connection error propagated up and failed the entire import instead of being contained per-source.",
+      "fix": "Wrap the SFTP connect/ListDirectory in try/catch and return a graceful SftpResult error instead of throwing, so one unreachable supplier degrades to a skipped source rather than a failed run.",
+      "status": "designed",
+      "files": [
+        "src/import/models/sftp_result.py",
+        "src/import/sftp_helper.py"
+      ],
+      "session_id": "00000000-0000-4000-8000-000000000001",
+      "evidence": ["00000000-0000-4000-8000-0000000000e1"]
+    }
+  ]
+}

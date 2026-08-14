@@ -1,0 +1,28 @@
+# Tooling configuration only — the project is run from a virtualenv against
+# requirements.txt, not installed as a package.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["error::DeprecationWarning:src.*"]
+# Kept out of the tree: writing it needs chmod, which exFAT/FAT refuse, so a
+# checkout on an external drive warns on every run. Under the user's own home
+# rather than /tmp, so that a checkout on a shared drive doesn't hand the first
+# user who runs the tests a cache the next one can't write. pytest expands `~`
+# here, so this resolves per user. The cache only powers --lf/--ff.
+cache_dir = "~/.cache/graphrag-pytest"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+ignore = [
+  "B008",   # FastAPI's Depends()/Body() in defaults is the documented idiom
+  "RUF012", # ClassVar annotations add noise to these small config classes
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]

@@ -1,0 +1,52 @@
+{
+  "source": "manual",
+  "entities": [
+    {"name": "Fulfilment", "kind": "system", "aliases": ["downstream", "orders_dispatched"], "note": "downstream system; final orders_dispatched table"},
+    {"name": "orders_accepted", "kind": "datastore", "note": "accepted-orders table rows are pulled from before dispatch"},
+    {"name": "warehouse-staging", "kind": "warehouse_project", "aliases": ["acme-warehouse-staging"], "note": "analytics warehouse, staging environment"},
+    {"name": "store north", "kind": "store", "note": "one of two stores in scope (dispatched_north column)"},
+    {"name": "store south", "kind": "store", "note": "one of two stores in scope (dispatched_south column)"}
+  ],
+  "queries": [
+    {
+      "id": "orders-dispatch-coverage-check",
+      "name": "accepted orders -> dispatch coverage",
+      "dialect": "bigquery",
+      "project": "acme-warehouse-staging",
+      "sql": "-- Every accepted order should also appear as dispatched, for both stores.\nSELECT a.order_id,\n       COUNTIF(d.store = 'north') AS dispatched_north,\n       COUNTIF(d.store = 'south') AS dispatched_south\nFROM orders_accepted AS a\nLEFT JOIN orders_dispatched AS d USING (order_id)\nGROUP BY a.order_id\nHAVING dispatched_north = 0 OR dispatched_south = 0",
+      "touches": ["orders_accepted", "Fulfilment"],
+      "note": "re-runnable as-is; joins accepted orders to dispatched rows by order id"
+    },
+    {
+      "id": "reexport-content-diff",
+      "name": "re-export line-content diff",
+      "dialect": "bigquery",
+      "project": "acme-warehouse-staging",
+      "sql": "-- Did the re-export change any line content, or only the export timestamp?\nSELECT order_id, line_id, before.qty, after.qty\nFROM orders_export_before AS before\nJOIN orders_export_after AS after USING (order_id, line_id)\nWHERE before.qty <> after.qty OR before.sku <> after.sku",
+      "touches": ["orders_accepted", "Fulfilment"],
+      "note": "verifies a re-export did not silently change order contents"
+    }
+  ],
+  "findings": [
+    {
+      "id": "all-accepted-orders-dispatched",
+      "statement": "All 13 accepted orders in scope appear as dispatched in both stores (13/13)",
+      "verdict": "confirmed",
+      "status": "confirmed",
+      "observed_at": "2024-05-02",
+      "about": ["Fulfilment", "orders_accepted", "store north", "store south"],
+      "verified_by": "orders-dispatch-coverage-check",
+      "note": "orders accepted between 2024-04-28 and 2024-04-30"
+    },
+    {
+      "id": "reexport-changed-no-content",
+      "statement": "The re-export changed no order lines — sku and qty are identical to the version already dispatched",
+      "verdict": "confirmed",
+      "status": "confirmed",
+      "observed_at": "2024-05-02",
+      "about": ["Fulfilment", "orders_accepted"],
+      "verified_by": "reexport-content-diff",
+      "note": "3 orders had no re-export at all (already dispatched)"
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Secrets first, because everything else is only noise by comparison.
+# .env holds NEO4J_PASSWORD and the paths to your transcript stores.
+# .env.example is the committed template — keep it in sync when adding settings.
+# ─────────────────────────────────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# ───────────────────────────────── Python ────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+env/
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# Test and tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.hypothesis/
+
+# ────────────────────────── Node / the React client ──────────────────────────
+node_modules/
+web/dist/
+web/.vite/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+
+# ───────────────────────── Runtime and local artefacts ───────────────────────
+# start.sh writes this on every boot; it is a log, not source.
+uvicorn.log
+*.log
+
+# Background-job bookkeeping (`.embeddings-<org>.pid`). Runtime state, and the
+# filename alone names your organizations.
+*.pid
+
+# Raw transcripts. Nothing here needs them committed, and one stray copy would
+# publish an entire working session verbatim.
+*.jsonl
+
+# Neo4j data lives in Docker volumes, but dumps get taken into the repo root.
+*.dump
+neo4j-data/
+neo4j-logs/
+
+# Scratch space.
+tmp/
+scratch/
+*.tmp
+
+# `_reqs/` holds the raw Markdown that feeds the Note knowledge layer. It used
+# to be committed deliberately — worth versioning, and it was a private repo.
+# Public, that inverts: those notes are working material about whatever you are
+# actually building, which is rarely yours to publish. Drop this line if your
+# `_reqs/` is genuinely part of the project.
+_reqs/
+
+# ──────────────────────────── Curated knowledge ──────────────────────────────
+# Only the bundled sample org ships. `examples/<your org>/` is your own curated
+# knowledge — the one folder in the tree most likely to describe real systems —
+# so it stays local unless you decide otherwise.
+examples/*/
+!examples/default/
+
+# ─────────────────────────────── Editors / OS ────────────────────────────────
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ──────────────────────────────── Agent tools ────────────────────────────────
+# Per-project Claude Code settings: `settings.json` is shareable, but
+# `settings.local.json` holds personal permission grants and is not.
+.claude/settings.local.json
+.claude/*.local.json
